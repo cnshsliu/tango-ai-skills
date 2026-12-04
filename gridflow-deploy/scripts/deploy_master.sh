@@ -8,10 +8,11 @@ HOST="${1:?ssh_host}"; PKG="${2:?pkg.tgz}"; ART="${3:?artifacts_dir}"; WEB="${4:
 SSH="ssh -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new $HOST"
 
 echo "[master] 复制安装包/镜像/deb 到 $HOST（节点离线安装）"
-$SSH 'mkdir -p /tmp/gf-install/debs'
+$SSH 'mkdir -p /tmp/gf-install/debs/docker /tmp/gf-install/debs/base'
 scp -q "$PKG" "$HOST:/tmp/gf-install/gridflow.tgz"
 scp -q "$ART/mysql.tar" "$HOST:/tmp/gf-install/mysql.tar"
-scp -q "$ART"/debs/*.deb "$HOST:/tmp/gf-install/debs/"
+scp -q "$ART"/debs/docker/*.deb "$HOST:/tmp/gf-install/debs/docker/"
+scp -q "$ART"/debs/base/*.deb "$HOST:/tmp/gf-install/debs/base/"
 
 echo "[master] 远程离线安装"
 $SSH "WEB=$WEB MY=$MY ADPW='$ADPW' bash -s" <<'REMOTE'
@@ -20,8 +21,14 @@ SUDO="sudo"; [ "$(id -u)" = 0 ] && SUDO=""
 [ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null || { echo "需要 root 或免密 sudo"; exit 1; }
 mkdir -p ~/gridflow && tar -xzf /tmp/gf-install/gridflow.tgz -C ~/gridflow --strip-components=1
 
-# 离线安装 deb（nvidia-container-toolkit 及依赖）
-$SUDO dpkg -i /tmp/gf-install/debs/*.deb >/dev/null 2>&1 || true
+# 离线安装 docker（若节点缺 docker）
+if ! command -v docker >/dev/null 2>&1; then
+  $SUDO dpkg -i /tmp/gf-install/debs/docker/*.deb >/dev/null 2>&1 || true
+  $SUDO dpkg --configure -a >/dev/null 2>&1 || true
+  $SUDO systemctl enable --now docker >/dev/null 2>&1 || true
+fi
+# 离线安装 base deb（snmpd/snmp/nvidia-container-toolkit 及依赖）
+$SUDO dpkg -i /tmp/gf-install/debs/base/*.deb >/dev/null 2>&1 || true
 $SUDO dpkg --configure -a >/dev/null 2>&1 || true
 
 # GPU 运行时（离线已装 toolkit）

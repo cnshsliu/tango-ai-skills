@@ -55,15 +55,15 @@ bash <skill>/scripts/probe_node.sh <ssh_host>
 收集每节点 JSON：reachable / hostname / ip / os / ubuntu_version / arch / gpus(型号+显存) / gpu_count / docker / sudo_mode(root/nopasswd/password/none) / disk_free_gb / nvidia_toolkit。
 **过滤**：reachable=false、非 Ubuntu、gpu_count=0 的节点标记为不可用并说明原因。
 
-**sudo 门禁（强制）**：节点文件中的用户**必须可免密 sudo（或为 root）**。按 `sudo_mode` 自动检查：
-- 全部节点为 `root`/`nopasswd` → 通过，继续。
-- 任一节点为 `password` 或 `none` → **停止部署**，明确列出这些节点并通知用户：「这些节点的用户无法免密 sudo，不能继续，请先授予免密 sudo」。
-  - `password` 节点：可提示用户用 `setup_sudo.sh` 配置免密（需该节点 sudo 密码，经 stdin 传入不落日志）：
-    ```bash
-    printf '%s\n' '<sudo密码>' | bash <skill>/scripts/setup_sudo.sh <ssh_host>
-    ```
-  - `none` 节点：须管理员/root 授予 sudo，无法自动提权。
-  - 用户修复后重新探测，**全部通过才继续**。
+**sudo 自动配置（尽量减少人工）**：部署需免密 sudo（或 root）。按 `sudo_mode` 自动处理，**用户只需提供一次 sudo 密码**：
+- `root`/`nopasswd`：已就绪，跳过。
+- `password`（有 sudo 但需密码）：**向用户索取一次 sudo 密码**（各节点相同即可），批量自动配置免密：
+  ```bash
+  printf '%s\n' '<sudo密码>' | bash <skill>/scripts/setup_sudo_batch.sh <nodes_file>
+  ```
+  脚本逐台写 NOPASSWD（密码经 stdin，不落日志），已免密的自动跳过。配置后这些节点变为 nopasswd。
+- `none`（完全无 sudo）：无法自动提权，**列出这些节点告知用户须管理员/root 授予 sudo**，其余节点可继续。
+- 处理后重新探测；除 `none` 节点外全部 root/nopasswd 即可部署。`none` 节点剔除或待管理员处理后重跑。
 
 ### 步骤 5 · 汇总机器清单 → 用户确认（关键闸门）
 把探测结果整理成表格呈现给用户：
