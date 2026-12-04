@@ -62,3 +62,13 @@ docker run --rm --platform linux/amd64 -v "$OUT/debs/nvidia:/debs" -e KARG="$KAR
 '
 echo "  nvidia debs: $(ls "$OUT/debs/nvidia"/*.deb 2>/dev/null | wc -l | tr -d ' ')"
 echo "完成: $OUT （mysql.tar + debs/docker + debs/base + debs/nvidia；应用镜像在安装包内）"
+
+# ── 完成自检：产物齐全才判通过 ──
+echo "[自检] 校验离线包完整性"
+fail=0
+[ -s "$OUT/mysql.tar" ] && echo "  OK mysql.tar" || { echo "  FAIL mysql.tar 缺失/空"; fail=1; }
+for g in docker base nvidia; do
+  n=$(ls "$OUT/debs/$g"/*.deb 2>/dev/null | wc -l | tr -d ' ')
+  [ "$n" -gt 0 ] && echo "  OK debs/$g ($n)" || { echo "  FAIL debs/$g 为空"; fail=1; }
+done
+if [ "$fail" = 0 ]; then echo "PREPARE_OK"; else echo "PREPARE_FAIL（产物不全，勿继续部署）"; exit 1; fi

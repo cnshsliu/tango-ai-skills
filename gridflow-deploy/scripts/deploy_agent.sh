@@ -72,4 +72,7 @@ rm -rf /tmp/gf-install
 rm -f ~/gridflow/gridflow-app.tar
 echo "AGENT_DONE node_ip=$NODEIP master=$MASTER:$WEB agent=$(docker inspect -f '{{.State.Status}}' gridflow-agent)（已清理节点复制包）"
 REMOTE
-echo "[agent $HOST] 完成"
+# 完成自检：完备性检查通过才算成功
+DIR="$(cd "$(dirname "$0")" && pwd)"
+chk=$(bash "$DIR/check_node.sh" "$HOST" agent 2>/dev/null)
+if echo "$chk" | grep -q '"ok":true'; then echo "AGENT_VERIFIED ok:true"; else echo "AGENT_VERIFY_FAIL: $chk"; exit 1; fi

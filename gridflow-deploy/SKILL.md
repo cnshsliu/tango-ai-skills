@@ -20,6 +20,22 @@ description: 自动部署 GridFlow 算力集群管理平台到一组 Ubuntu GPU 
 
 ## 部署流程（严格按序，确认前不得部署）
 
+> **每步必检**：每一步完成后必须检查确认结果（脚本成功标记或完备性检查 `ok:true`），**通过才进入下一步**；失败则停止、报告原因、修复后重试该步，绝不带错推进。
+
+| 步骤 | 完成判据（通过才继续） |
+|---|---|
+| 1 安装包 | 文件存在 + SHA256 一致 + 含 gridflow-app.tar/snmp/deploy |
+| 2 环境 | `check_env.sh` 输出 `RESULT=READY` |
+| 3 节点文件 | `parse_nodes.sh` exit 0（无非法行） |
+| 4 探测+sudo | 各节点 reachable；sudo 处理后重探全部 root/nopasswd（none 节点除外） |
+| 5 用户确认 | 用户明确确认节点/主节点/密码 |
+| 6 离线包 | `prepare_artifacts.sh` 输出 `PREPARE_OK` |
+| 7 驱动 | 每节点 `install_driver.sh` 输出 `DRIVER_OK`/`DRIVER_SKIP` |
+| 8 主节点 | `deploy_master.sh` 输出 `MASTER_VERIFIED ok:true` |
+| 9 被管机 | 每节点 `deploy_agent.sh` 输出 `AGENT_VERIFIED ok:true` |
+| 10 整集群 | `check_node.sh` 全部 `ok:true` |
+
+
 ### 步骤 1 · 询问并校验安装包
 向用户询问安装包路径。校验：
 ```bash
