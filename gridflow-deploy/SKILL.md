@@ -9,7 +9,7 @@ description: 自动部署 GridFlow 算力集群管理平台到一组 Ubuntu GPU 
 一台作**主节点**（MySQL + Web/API + 调度），所有机器（含主节点）作**被管机**（Agent + SNMP 监控）。
 
 > 脚本在本 skill 的 `scripts/` 目录。所有脚本从**操作电脑**（运行 Tango 的机器）执行，通过 SSH 操作集群节点。
-> 部署模型：主节点与各 Agent 容器均用 `--network host`，主节点直接按节点真实 IP 做 SNMP 轮询，无需 docker 网桥换算。
+> 部署模型：主节点按各被管机真实 IP 采集指标；容器化部署，ssh 登出不中断。
 
 ## 前提（务必先核对）
 
@@ -36,9 +36,16 @@ bash <skill>/scripts/check_env.sh
 必须 `RESULT=READY`。重点确认**网络下载能力**（PyPI / daocloud / GitHub / npm 可达）。
 任一 FAIL（尤其网络）→ 停止，提示用户先解决，不要继续。
 
-### 步骤 3 · 获取集群节点清单
-向用户询问集群机器的 SSH 地址列表（如 `user@10.0.0.11 user@10.0.0.12 …`），或一个 hosts 文件路径。
-不要自行假设节点；以用户提供为准。
+### 步骤 3 · 获取集群节点清单文件
+请用户准备一个节点清单文件（参考 skill 内 `nodes.txt.example`），**一行一个 `user@IP`**，空行与 `#` 注释行自动忽略。
+**文件第一行（首个合法节点）即主节点**，其余为被管机。
+向用户询问该文件的**完整路径**，然后校验格式：
+```bash
+bash <skill>/scripts/parse_nodes.sh <nodes_file>
+```
+- stdout 输出合法节点（保持文件顺序，**第一个为主节点**）；stderr 报告非法行与统计。
+- 若 exit 1（有非法行或无合法节点），把错误行反馈用户修正后重试；全部合法才继续。
+- 不要自行假设节点；以文件为准。
 
 ### 步骤 4 · 探测各节点（OS / Ubuntu / GPU）
 对每个节点：
@@ -56,7 +63,7 @@ bash <skill>/scripts/probe_node.sh <ssh_host>
 
 明确询问用户：
 1. 确认参与部署的节点（可剔除）；
-2. 指定哪台作**主节点**（默认建议第一台可用节点）；
+2. 指定哪台作**主节点**（默认文件第一行）；
 3. 确认 admin 初始密码（默认 `GridFlow@2026`，建议用户改）。
 
 **必须得到用户明确确认后才进入步骤 6。未确认绝不部署。**
@@ -65,7 +72,7 @@ bash <skill>/scripts/probe_node.sh <ssh_host>
 ```bash
 bash <skill>/scripts/deploy_master.sh <master_ssh> <pkg.tgz> 18765 13306 '<admin_pw>'
 ```
-完成：GPU 运行时 + 镜像构建 + MySQL 容器 + 建表 + .env + 主节点容器 + admin 账号。
+完成：GPU 运行时 + 镜像加载 + MySQL 容器 + 建表 + .env + 主节点容器 + admin 账号。
 脚本末尾输出 `MASTER_DONE … image=/tmp/gridflow-app.tar`。
 
 ### 步骤 7 · 逐台部署被管机 Agent（含主节点自身）
