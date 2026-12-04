@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # 在【操作电脑】下载所有节点所需安装包（docker 镜像 + apt deb 及依赖），供离线复制到节点。
 # 节点同内网可能不联网，禁止节点自行下载（含 docker 也由操作电脑下载后离线安装）。需操作电脑有 docker。
-# 用法: bash prepare_artifacts.sh [输出目录=./gridflow-artifacts]
+# 用法: bash prepare_artifacts.sh [输出目录=./gridflow-artifacts] [内核版本...]
+#   内核版本来自节点探测(uname -r)，用于下载匹配的 linux-headers 供驱动 dkms 编译。
 # 产物: mysql.tar(镜像) debs/docker/(docker.io及依赖) debs/base/(snmpd/snmp/nvidia-container-toolkit及依赖)
 #       应用镜像 gridflow-app.tar 由安装包提供。
 set -euo pipefail
-OUT="${1:-./gridflow-artifacts}"
-mkdir -p "$OUT/debs/docker" "$OUT/debs/base"
+OUT="${1:-./gridflow-artifacts}"; shift || true
+KERNELS="$*"   # 节点内核版本列表(可空)
+mkdir -p "$OUT/debs/docker" "$OUT/debs/base" "$OUT/debs/nvidia"
 OUT="$(cd "$OUT" && pwd)"
 MIRROR="docker.m.daocloud.io/library"
 command -v docker >/dev/null || { echo "操作电脑需安装 docker"; exit 1; }
@@ -46,4 +48,17 @@ docker run --rm --platform linux/amd64 -v "$OUT/debs/base:/debs" "$MIRROR/ubuntu
   cp -n /var/cache/apt/archives/*.deb /debs/ 2>/dev/null || true
 '
 echo "  base debs: $(ls "$OUT/debs/base"/*.deb 2>/dev/null | wc -l | tr -d ' ')"
-echo "完成: $OUT （mysql.tar + debs/docker + debs/base；应用镜像在安装包内）"
+echo "[5/5] 下载 NVIDIA 驱动 (nvidia-driver-580) 及依赖 + 编译工具 + 节点内核 headers"
+KARG="$KERNELS"
+docker run --rm --platform linux/amd64 -v "$OUT/debs/nvidia:/debs" -e KARG="$KARG" "$MIRROR/ubuntu:22.04" bash -c '
+  set -e; export DEBIAN_FRONTEND=noninteractive
+  rm -f /etc/apt/apt.conf.d/docker-clean
+  apt-get update -qq
+  apt-get install -y -qq --download-only nvidia-driver-580 dkms gcc make >/dev/null 2>&1
+  for k in $KARG; do
+    apt-get install -y -qq --download-only "linux-headers-$k" >/dev/null 2>&1 || echo "  警告: 无 linux-headers-$k 包"
+  done
+  cp -n /var/cache/apt/archives/*.deb /debs/ 2>/dev/null || true
+'
+echo "  nvidia debs: $(ls "$OUT/debs/nvidia"/*.deb 2>/dev/null | wc -l | tr -d ' ')"
+echo "完成: $OUT （mysql.tar + debs/docker + debs/base + debs/nvidia；应用镜像在安装包内）"

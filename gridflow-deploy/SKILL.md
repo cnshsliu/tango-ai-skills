@@ -52,7 +52,7 @@ bash <skill>/scripts/parse_nodes.sh <nodes_file>
 ```bash
 bash <skill>/scripts/probe_node.sh <ssh_host>
 ```
-收集每节点 JSON：reachable / hostname / ip / os / ubuntu_version / arch / gpus(型号+显存) / gpu_count / docker / sudo_mode(root/nopasswd/password/none) / disk_free_gb / nvidia_toolkit。
+收集每节点 JSON：reachable / hostname / ip / os / ubuntu_version / arch / **kernel** / gpus(型号+显存) / gpu_count / docker / sudo_mode / disk_free_gb / nvidia_toolkit。**记录各节点 kernel 版本**（去重）供步骤 6 下载匹配 headers。
 **过滤**：reachable=false、非 Ubuntu、gpu_count=0 的节点标记为不可用并说明原因。
 
 **sudo 自动配置（尽量减少人工）**：部署需免密 sudo（或 root）。按 `sudo_mode` 自动处理，**用户只需提供一次 sudo 密码**：
@@ -79,26 +79,34 @@ bash <skill>/scripts/probe_node.sh <ssh_host>
 **必须得到用户明确确认后才进入步骤 6。未确认绝不部署。**
 
 ### 步骤 6 · 准备离线安装包（仅在操作电脑下载）
-**所有节点所需的包只在操作电脑下载一次**，之后复制到各节点离线安装（节点不联网）：
+**所有节点所需的包只在操作电脑下载一次**，之后复制到各节点离线安装（节点不联网）。把步骤 4 探测到的各节点**内核版本**（`uname -r`，去重）作为参数传入，以下载匹配的 linux-headers 供驱动编译：
 ```bash
-bash <skill>/scripts/prepare_artifacts.sh ./gridflow-artifacts
+bash <skill>/scripts/prepare_artifacts.sh ./gridflow-artifacts <内核1> <内核2> ...
 ```
-产物：`mysql.tar`（MySQL 镜像）+ `debs/`（snmpd/snmp/nvidia-container-toolkit 及依赖）。应用镜像 `gridflow-app.tar` 已在安装包内。
+产物：`mysql.tar` + `debs/docker`（docker.io）+ `debs/base`（snmpd/snmp/nvidia-container-toolkit）+ `debs/nvidia`（NVIDIA 驱动+dkms+headers+gcc/make）。应用镜像 `gridflow-app.tar` 已在安装包内。
 
-### 步骤 7 · 离线部署主节点
+### 步骤 7 · 离线安装 NVIDIA 驱动（无可用驱动的节点）
+对每台节点（已有可用驱动者自动跳过）：
+```bash
+bash <skill>/scripts/install_driver.sh <node_ssh> ./gridflow-artifacts
+```
+节点无驱动时：复制驱动 deb → 离线 `dpkg -i` + dkms 编译内核模块 → **自动重启节点** → 等待恢复 → 验证 `nvidia-smi`。
+输出 `DRIVER_OK`/`DRIVER_SKIP`/`DRIVER_FAIL`。FAIL 多因 headers 与节点内核不匹配，确认 prepare 传入了正确内核版本。
+
+### 步骤 8 · 离线部署主节点
 ```bash
 bash <skill>/scripts/deploy_master.sh <master_ssh> <pkg.tgz> ./gridflow-artifacts 18765 13306 '<admin_pw>'
 ```
 操作电脑把镜像/deb 复制到主节点，节点离线 `docker load` + `dpkg -i`，完成 GPU 运行时 + MySQL + 建表 + 主节点 + admin。**装完自动清理节点上复制的安装包**。
 
-### 步骤 8 · 离线逐台部署被管机 Agent（含主节点自身）
+### 步骤 9 · 离线逐台部署被管机 Agent（含主节点自身）
 对每台确认节点（复用同一份离线包）：
 ```bash
 bash <skill>/scripts/deploy_agent.sh <node_ssh> <pkg.tgz> ./gridflow-artifacts <master_ip> <node_ip> 18765
 ```
 `<master_ip>`/`<node_ip>` 用步骤 4 探测到的真实 IP。节点离线装镜像/deb + snmpd + Agent，**装完自动清理节点复制包**。
 
-### 步骤 9 · 验证整集群（完备性检查）
+### 步骤 10 · 验证整集群（完备性检查）
 对主节点跑 `check_node.sh <master> master`、各被管机跑 `check_node.sh <node> agent`，应全部 `ok:true`。
 ```bash
 curl -s http://<master_ip>:18765/api/auth/captcha -o /dev/null -w "web=%{http_code}\n"   # 应为 200
