@@ -92,25 +92,33 @@ bash <skill>/scripts/deploy_agent.sh <node_ssh> <pkg.tgz> <master_ip> <node_ip> 
 ```
 `<master_ip>`/`<node_ip>` 用步骤 4 探测到的真实 IP。完成：镜像加载 + snmpd + Agent 容器。
 
-### 步骤 8 · 验证整集群
+### 步骤 8 · 验证整集群（完备性检查）
+对主节点跑 `check_node.sh <master> master`、各被管机跑 `check_node.sh <node> agent`，应全部 `ok:true`。
 ```bash
 curl -s http://<master_ip>:18765/api/auth/captcha -o /dev/null -w "web=%{http_code}\n"   # 应为 200
 ```
 浏览器打开 `http://<master_ip>:18765/`，用 admin 登录，应看到所有节点已纳管、各 GPU 卡入台账、监控开始采集。
 向用户汇报：访问地址 `http://<master_ip>:18765/`、admin 账号、节点数、GPU 总卡数。
 
-### 断点续装（多机部署中断 / 部分失败后）
-部署脚本幂等（重建容器、保留数据卷），可对未装好的节点**从头重装**，已装好的跳过。
-1. 逐台检查安装状态：
-   ```bash
-   bash <skill>/scripts/check_node.sh <ssh_host> master   # 主节点
-   bash <skill>/scripts/check_node.sh <ssh_host> agent    # 被管机
-   ```
-   输出 JSON 含 `ok:true/false` 及各组件状态（agent/master/mysql/snmpd/web）。
-2. 汇总状态表，找出 `ok:false` 的节点。
-3. 主节点未装好 → 先重跑 `deploy_master.sh`；被管机未装好 → 重跑 `deploy_agent.sh`（从头重装该节点）。
-4. `ok:true` 的节点跳过，避免重复部署。
-5. 重装后再次 `check_node.sh` 确认全部 `ok:true`。
+### 安装完备性检查与断点续装（核心机制）
+`check_node.sh` 是**安装完备性检查机制**：逐项核验节点是否真正装好（不止容器在跑），输出 `ok:true/false` 与缺失原因 `reasons`。
+- **主节点**核验：MySQL 容器、主节点容器、Web 可达、应用镜像、数据库已初始化、admin 账号。
+- **被管机**核验：docker、应用镜像、GPU 容器运行时、Agent 容器运行、snmpd、Agent 已注册到主节点。
+```bash
+bash <skill>/scripts/check_node.sh <ssh_host> master   # 主节点
+bash <skill>/scripts/check_node.sh <ssh_host> agent    # 被管机
+```
+
+**重跑 skill 的行为（断点续装）**：用户修复问题后再次执行 skill 时，**先对全部节点跑完备性检查**，据此判断上一轮哪些已装好：
+1. 对文件里每台节点跑 `check_node.sh`，汇总状态表（节点 / 角色 / ok / reasons）。
+2. `ok:true` 的节点 = 上一轮已安装完备 → **跳过**，不重复部署。
+3. `ok:false` 的节点 = 未装好 → 向用户**说明 reasons**（如「Agent 未注册」「数据库未初始化」「sudo 缺失」），并**从头重装该节点**：
+   - 主节点不完备 → 重跑 `deploy_master.sh`；被管机不完备 → 重跑 `deploy_agent.sh`。
+   - 部署脚本幂等（重建容器、保留数据卷），从头重装安全。
+4. 若因 sudo 门禁被拦（如第 55/88 行无免密 sudo），先告知用户具体节点与原因，提示修复；用户修复后重跑，完备性检查会识别这些节点仍不完备并重装。
+5. 重装后再次 `check_node.sh`，直到全部 `ok:true`。
+
+> 例：100 台机器，第 55、88 台因无 sudo 失败。首轮告知用户这两台的原因并停止；用户授予免密 sudo 后重跑 skill，完备性检查发现这两台 `ok:false`（其余 98 台 `ok:true` 跳过），仅对这两台从头重装。
 
 ## 失败处理
 - 单节点失败不阻塞其余节点；记录失败节点与原因，最后汇总。
