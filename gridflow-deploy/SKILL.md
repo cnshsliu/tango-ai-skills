@@ -13,7 +13,7 @@ description: 自动部署 GridFlow 算力集群管理平台到一组 Ubuntu GPU 
 
 ## 前提（务必先核对）
 
-- 操作电脑可**免密 SSH** 到每台候选节点；节点需 **root 或 sudo 权限**（免密 sudo 最佳；仅有需密码的 sudo 时可自动配置免密；完全无 sudo 须管理员授予）。
+- 操作电脑可**免密 SSH** 到每台候选节点；**节点文件中的用户必须可免密 sudo（或为 root）**。安装时自动检查，不通过则停止并通知用户。
 - 节点为 **Ubuntu**（22.04/24.04）、x86_64、已装 **NVIDIA 驱动**（`nvidia-smi` 可用）、有 docker 或可安装。
 - 操作电脑与节点均可**联网下载**（docker 镜像走 daocloud 源、PyPI、apt）。
 - 已持有 GridFlow 安装包 `gridflow-<版本>.tgz`（向交付方索取）。
@@ -55,14 +55,15 @@ bash <skill>/scripts/probe_node.sh <ssh_host>
 收集每节点 JSON：reachable / hostname / ip / os / ubuntu_version / arch / gpus(型号+显存) / gpu_count / docker / sudo_mode(root/nopasswd/password/none) / disk_free_gb / nvidia_toolkit。
 **过滤**：reachable=false、非 Ubuntu、gpu_count=0 的节点标记为不可用并说明原因。
 
-**sudo 处理**（按 `sudo_mode`）：
-- `root` 或 `nopasswd`：可直接部署。
-- `password`（有 sudo 但需密码）：向用户索取该节点 sudo 密码，自动配置免密：
-  ```bash
-  printf '%s\n' '<sudo密码>' | bash <skill>/scripts/setup_sudo.sh <ssh_host>
-  ```
-  成功后按 nopasswd 继续；密码经 stdin 传入，不落日志。
-- `none`（完全无 sudo）：无法自动提权，标记不可用，提示需管理员/root 授予 sudo 后再部署。
+**sudo 门禁（强制）**：节点文件中的用户**必须可免密 sudo（或为 root）**。按 `sudo_mode` 自动检查：
+- 全部节点为 `root`/`nopasswd` → 通过，继续。
+- 任一节点为 `password` 或 `none` → **停止部署**，明确列出这些节点并通知用户：「这些节点的用户无法免密 sudo，不能继续，请先授予免密 sudo」。
+  - `password` 节点：可提示用户用 `setup_sudo.sh` 配置免密（需该节点 sudo 密码，经 stdin 传入不落日志）：
+    ```bash
+    printf '%s\n' '<sudo密码>' | bash <skill>/scripts/setup_sudo.sh <ssh_host>
+    ```
+  - `none` 节点：须管理员/root 授予 sudo，无法自动提权。
+  - 用户修复后重新探测，**全部通过才继续**。
 
 ### 步骤 5 · 汇总机器清单 → 用户确认（关键闸门）
 把探测结果整理成表格呈现给用户：
@@ -97,6 +98,19 @@ curl -s http://<master_ip>:18765/api/auth/captcha -o /dev/null -w "web=%{http_co
 ```
 浏览器打开 `http://<master_ip>:18765/`，用 admin 登录，应看到所有节点已纳管、各 GPU 卡入台账、监控开始采集。
 向用户汇报：访问地址 `http://<master_ip>:18765/`、admin 账号、节点数、GPU 总卡数。
+
+### 断点续装（多机部署中断 / 部分失败后）
+部署脚本幂等（重建容器、保留数据卷），可对未装好的节点**从头重装**，已装好的跳过。
+1. 逐台检查安装状态：
+   ```bash
+   bash <skill>/scripts/check_node.sh <ssh_host> master   # 主节点
+   bash <skill>/scripts/check_node.sh <ssh_host> agent    # 被管机
+   ```
+   输出 JSON 含 `ok:true/false` 及各组件状态（agent/master/mysql/snmpd/web）。
+2. 汇总状态表，找出 `ok:false` 的节点。
+3. 主节点未装好 → 先重跑 `deploy_master.sh`；被管机未装好 → 重跑 `deploy_agent.sh`（从头重装该节点）。
+4. `ok:true` 的节点跳过，避免重复部署。
+5. 重装后再次 `check_node.sh` 确认全部 `ok:true`。
 
 ## 失败处理
 - 单节点失败不阻塞其余节点；记录失败节点与原因，最后汇总。
