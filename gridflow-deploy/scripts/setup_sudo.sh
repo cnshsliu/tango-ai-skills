@@ -12,7 +12,7 @@ PW=$(cat)
 # 已是 root 或免密 sudo 则无需配置
 MODE=$($SSH 'if [ "$(id -u)" = 0 ]; then echo root; elif sudo -n true 2>/dev/null; then echo nopasswd; else echo needpw; fi' 2>/dev/null)
 case "$MODE" in
-  root|nopasswd) echo "无需配置（$MODE）"; exit 0;;
+  root|nopasswd) echo "无需配置（${MODE}）"; exit 0;;
 esac
 
 printf '%s\n' "$PW" | $SSH 'U=$(id -un); sudo -S -p "" sh -c "echo \"$U ALL=(ALL) NOPASSWD:ALL\" > /etc/sudoers.d/$U && chmod 440 /etc/sudoers.d/$U && visudo -cf /etc/sudoers.d/$U"' 2>/tmp/setup_sudo_err.txt
