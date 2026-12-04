@@ -38,7 +38,7 @@ bash <skill>/scripts/check_env.sh
 
 ### 步骤 3 · 获取集群节点清单文件
 请用户准备一个节点清单文件（参考 skill 内 `nodes.txt.example`），**一行一个 `user@IP`**；空行忽略，首个非空字符为 `#` 的行为注释行（`#` 前可有空格）亦忽略。
-**文件第一行（首个合法节点）即主节点**，其余为被管机。
+**除注释行与空行外的第一行（首个合法节点）即主节点**，其余为被管机。
 向用户询问该文件的**完整路径**，然后校验格式：
 ```bash
 bash <skill>/scripts/parse_nodes.sh <nodes_file>
