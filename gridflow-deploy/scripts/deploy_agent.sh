@@ -1,38 +1,41 @@
 #!/usr/bin/env bash
-# 在指定节点部署 GridFlow 被管机 Agent + SNMP 监控。（包内加载应用镜像）
-# 从操作电脑运行，SSH 到目标节点。
-# 用法: bash deploy_agent.sh <ssh_host> <pkg.tgz> <master_ip> <node_ip> [web_port=18765]
+# 离线部署 GridFlow 被管机 Agent + SNMP：操作电脑复制包到节点，节点【离线】安装，装完清理复制包。
+# 节点不联网下载。用法: deploy_agent.sh <ssh_host> <pkg.tgz> <artifacts_dir> <master_ip> <node_ip> [web=18765]
 set -euo pipefail
-HOST="${1:?ssh_host}"; PKG="${2:?pkg.tgz}"; MASTER="${3:?master_ip}"; NODEIP="${4:?node_ip}"; WEB="${5:-18765}"
+HOST="${1:?ssh_host}"; PKG="${2:?pkg.tgz}"; ART="${3:?artifacts_dir}"; MASTER="${4:?master_ip}"; NODEIP="${5:?node_ip}"; WEB="${6:-18765}"
 [ -f "$PKG" ] || { echo "安装包不存在: $PKG"; exit 1; }
+[ -d "$ART/debs" ] || { echo "缺少 $ART/debs（先跑 prepare_artifacts.sh）"; exit 1; }
 SSH="ssh -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new $HOST"
 
-echo "[agent $HOST] 传输安装包"
-scp -q "$PKG" "$HOST:/tmp/gridflow.tgz"
+echo "[agent $HOST] 复制安装包/deb 到节点（离线安装）"
+$SSH 'mkdir -p /tmp/gf-install/debs'
+scp -q "$PKG" "$HOST:/tmp/gf-install/gridflow.tgz"
+scp -q "$ART"/debs/*.deb "$HOST:/tmp/gf-install/debs/"
 
-echo "[agent $HOST] 远程部署"
+echo "[agent $HOST] 远程离线安装"
 $SSH "MASTER=$MASTER NODEIP=$NODEIP WEB=$WEB bash -s" <<'REMOTE'
 set -euo pipefail
-mkdir -p ~/gridflow && tar -xzf /tmp/gridflow.tgz -C ~/gridflow --strip-components=1
-cd ~/gridflow
 SUDO="sudo"; [ "$(id -u)" = 0 ] && SUDO=""
 [ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null || { echo "需要 root 或免密 sudo"; exit 1; }
+mkdir -p ~/gridflow && tar -xzf /tmp/gf-install/gridflow.tgz -C ~/gridflow --strip-components=1
 
-# GPU 运行时 (幂等)
-if ! command -v nvidia-ctk >/dev/null 2>&1; then
-  $SUDO apt-get update -qq && $SUDO apt-get install -y -qq nvidia-container-toolkit >/dev/null
+# 离线安装 deb（nvidia-container-toolkit + snmpd/snmp 及依赖）
+$SUDO dpkg -i /tmp/gf-install/debs/*.deb >/dev/null 2>&1 || true
+$SUDO dpkg --configure -a >/dev/null 2>&1 || true
+
+# GPU 运行时
+if command -v nvidia-ctk >/dev/null 2>&1; then
   $SUDO nvidia-ctk runtime configure --runtime=docker >/dev/null
   $SUDO systemctl reload docker
   $SUDO mkdir -p /etc/cdi && $SUDO nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml >/dev/null 2>&1 || true
 fi
 
-# 加载应用镜像 (包内已含)
+# 离线加载应用镜像
 docker load -i ~/gridflow/gridflow-app.tar >/dev/null
 
-# snmpd + extend 脚本 (部署工件)
-command -v snmpd >/dev/null 2>&1 || $SUDO apt-get install -y -qq snmpd snmp >/dev/null
+# snmpd 配置（脚本来自安装包）
 $SUDO mkdir -p /etc/snmp/extend
-$SUDO cp snmp/etc/snmp/extend/nvidia snmp/etc/snmp/extend/power snmp/etc/snmp/extend/sysinfo /etc/snmp/extend/
+$SUDO cp ~/gridflow/snmp/etc/snmp/extend/nvidia ~/gridflow/snmp/etc/snmp/extend/power ~/gridflow/snmp/etc/snmp/extend/sysinfo /etc/snmp/extend/
 $SUDO chmod +x /etc/snmp/extend/*
 [ -f /etc/snmp/snmpd.conf.bak.gf ] || $SUDO cp /etc/snmp/snmpd.conf /etc/snmp/snmpd.conf.bak.gf 2>/dev/null || true
 $SUDO tee /etc/snmp/snmpd.conf >/dev/null <<'CONF'
@@ -48,7 +51,7 @@ extend sysinfo /etc/snmp/extend/sysinfo
 CONF
 $SUDO systemctl restart snmpd
 
-# Agent 容器 (host 网络 + nvidia runtime + docker.sock)
+# Agent 容器
 docker rm -f gridflow-agent >/dev/null 2>&1 || true
 docker run -d --name gridflow-agent --network host --restart unless-stopped \
   --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=utility,compute \
@@ -56,6 +59,10 @@ docker run -d --name gridflow-agent --network host --restart unless-stopped \
   -e NEXUS_MASTER=http://$MASTER:$WEB -e NEXUS_SERVER_IP=$NODEIP \
   gridflow-app:latest python -u -m agent.nexus_agent >/dev/null
 sleep 8
-echo "AGENT_DONE node_ip=$NODEIP master=$MASTER:$WEB agent=$(docker inspect -f '{{.State.Status}}' gridflow-agent)"
+
+# 清理节点上复制的安装包（镜像已加载、deb 已装、snmp 脚本已装到 /etc）
+rm -rf /tmp/gf-install
+rm -f ~/gridflow/gridflow-app.tar
+echo "AGENT_DONE node_ip=$NODEIP master=$MASTER:$WEB agent=$(docker inspect -f '{{.State.Status}}' gridflow-agent)（已清理节点复制包）"
 REMOTE
 echo "[agent $HOST] 完成"

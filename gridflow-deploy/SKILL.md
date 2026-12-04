@@ -14,8 +14,8 @@ description: 自动部署 GridFlow 算力集群管理平台到一组 Ubuntu GPU 
 ## 前提（务必先核对）
 
 - 操作电脑可**免密 SSH** 到每台候选节点；**节点文件中的用户必须可免密 sudo（或为 root）**。安装时自动检查，不通过则停止并通知用户。
-- 节点为 **Ubuntu**（22.04/24.04）、x86_64、已装 **NVIDIA 驱动**（`nvidia-smi` 可用）、有 docker 或可安装。
-- 操作电脑与节点均可**联网下载**（docker 镜像走 daocloud 源、PyPI、apt）。
+- 节点为 **Ubuntu**（22.04/24.04）、x86_64、已装 **NVIDIA 驱动**（`nvidia-smi` 可用）、**已预装 docker**。
+- **操作电脑可联网**（下载镜像与 apt 包准备离线包，需有 docker）；**节点同内网、可不联网**——所有包由操作电脑下载后复制到节点离线安装，节点不自行下载。
 - 已持有 GridFlow 安装包 `gridflow-<版本>.tgz`（向交付方索取）。
 
 ## 部署流程（严格按序，确认前不得部署）
@@ -78,21 +78,27 @@ bash <skill>/scripts/probe_node.sh <ssh_host>
 
 **必须得到用户明确确认后才进入步骤 6。未确认绝不部署。**
 
-### 步骤 6 · 部署主节点
+### 步骤 6 · 准备离线安装包（仅在操作电脑下载）
+**所有节点所需的包只在操作电脑下载一次**，之后复制到各节点离线安装（节点不联网）：
 ```bash
-bash <skill>/scripts/deploy_master.sh <master_ssh> <pkg.tgz> 18765 13306 '<admin_pw>'
+bash <skill>/scripts/prepare_artifacts.sh ./gridflow-artifacts
 ```
-完成：GPU 运行时 + 镜像加载 + MySQL 容器 + 建表 + .env + 主节点容器 + admin 账号。
-脚本末尾输出 `MASTER_DONE … image=/tmp/gridflow-app.tar`。
+产物：`mysql.tar`（MySQL 镜像）+ `debs/`（snmpd/snmp/nvidia-container-toolkit 及依赖）。应用镜像 `gridflow-app.tar` 已在安装包内。
 
-### 步骤 7 · 逐台部署被管机 Agent（含主节点自身）
-镜像已随包分发，各节点直接从包内 `gridflow-app.tar` 加载，无需节点间传镜像。对每台确认节点：
+### 步骤 7 · 离线部署主节点
 ```bash
-bash <skill>/scripts/deploy_agent.sh <node_ssh> <pkg.tgz> <master_ip> <node_ip> 18765
+bash <skill>/scripts/deploy_master.sh <master_ssh> <pkg.tgz> ./gridflow-artifacts 18765 13306 '<admin_pw>'
 ```
-`<master_ip>`/`<node_ip>` 用步骤 4 探测到的真实 IP。完成：镜像加载 + snmpd + Agent 容器。
+操作电脑把镜像/deb 复制到主节点，节点离线 `docker load` + `dpkg -i`，完成 GPU 运行时 + MySQL + 建表 + 主节点 + admin。**装完自动清理节点上复制的安装包**。
 
-### 步骤 8 · 验证整集群（完备性检查）
+### 步骤 8 · 离线逐台部署被管机 Agent（含主节点自身）
+对每台确认节点（复用同一份离线包）：
+```bash
+bash <skill>/scripts/deploy_agent.sh <node_ssh> <pkg.tgz> ./gridflow-artifacts <master_ip> <node_ip> 18765
+```
+`<master_ip>`/`<node_ip>` 用步骤 4 探测到的真实 IP。节点离线装镜像/deb + snmpd + Agent，**装完自动清理节点复制包**。
+
+### 步骤 9 · 验证整集群（完备性检查）
 对主节点跑 `check_node.sh <master> master`、各被管机跑 `check_node.sh <node> agent`，应全部 `ok:true`。
 ```bash
 curl -s http://<master_ip>:18765/api/auth/captcha -o /dev/null -w "web=%{http_code}\n"   # 应为 200
