@@ -106,7 +106,7 @@ bash <skill>/scripts/prepare_artifacts.sh ./gridflow-artifacts <内核1> <内核
 ```bash
 bash <skill>/scripts/install_driver.sh <node_ssh> ./gridflow-artifacts
 ```
-节点无驱动时：复制驱动 deb → 离线 `dpkg -i` + dkms 编译内核模块 → **自动重启节点** → 等待恢复 → 验证 `nvidia-smi`。
+节点无驱动时：复制驱动 deb → 离线 `dpkg -i` + dkms 编译内核模块 → **自动重启节点**。重启后操作机**先确认节点下线、再等待其重新上线**，确认恢复并验证 `nvidia-smi` 通过后才继续部署；超时未恢复则报 DRIVER_FAIL 停止。
 输出 `DRIVER_OK`/`DRIVER_SKIP`/`DRIVER_FAIL`。FAIL 多因 headers 与节点内核不匹配，确认 prepare 传入了正确内核版本。
 
 ### 步骤 8 · 离线部署主节点

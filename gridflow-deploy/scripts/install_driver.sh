@@ -25,15 +25,28 @@ $SSH '
 
 echo "[driver $HOST] 重启节点以加载驱动内核模块"
 $SSH 'SUDO="sudo"; [ "$(id -u)" = 0 ] && SUDO=""; $SUDO reboot' >/dev/null 2>&1 || true
-# 等待节点重启回来
-sleep 15
+
+# 1) 等待节点下线（确认真的开始重启，避免误判）
+echo "[driver $HOST] 等待节点下线…"
+down=0
+for i in $(seq 1 36); do          # 最多 180s
+  if ! $SSH 'true' >/dev/null 2>&1; then down=1; break; fi
+  sleep 5
+done
+[ "$down" = 1 ] && echo "[driver $HOST] 节点已下线" || echo "[driver $HOST] 警告:未检测到下线(可能重启极快或未触发)"
+
+# 2) 等待节点重新上线
+echo "[driver $HOST] 等待节点重新上线…"
 back=0
-for i in $(seq 1 60); do
+for i in $(seq 1 72); do          # 最多 360s
   if $SSH 'true' >/dev/null 2>&1; then back=1; break; fi
   sleep 5
 done
-if [ "$back" != 1 ]; then echo "DRIVER_FAIL $HOST（重启后未恢复 SSH）"; exit 1; fi
-sleep 5
+if [ "$back" != 1 ]; then echo "DRIVER_FAIL $HOST（重启后未恢复 SSH，请人工检查节点）"; exit 1; fi
+echo "[driver $HOST] 节点已重新上线"
+sleep 8                            # 待系统服务就绪
+
+# 3) 验证驱动可用
 if $SSH 'nvidia-smi >/dev/null 2>&1'; then
   echo "DRIVER_OK $HOST（驱动安装并验证成功）"
 else
