@@ -13,7 +13,7 @@ description: 自动部署 GridFlow 算力集群管理平台到一组 Ubuntu GPU 
 
 ## 前提（务必先核对）
 
-- 操作电脑可**免密 SSH** 到每台候选节点；节点 `sudo` 免密。
+- 操作电脑可**免密 SSH** 到每台候选节点；节点需 **root 或 sudo 权限**（免密 sudo 最佳；仅有需密码的 sudo 时可自动配置免密；完全无 sudo 须管理员授予）。
 - 节点为 **Ubuntu**（22.04/24.04）、x86_64、已装 **NVIDIA 驱动**（`nvidia-smi` 可用）、有 docker 或可安装。
 - 操作电脑与节点均可**联网下载**（docker 镜像走 daocloud 源、PyPI、apt）。
 - 已持有 GridFlow 安装包 `gridflow-<版本>.tgz`（向交付方索取）。
@@ -52,8 +52,17 @@ bash <skill>/scripts/parse_nodes.sh <nodes_file>
 ```bash
 bash <skill>/scripts/probe_node.sh <ssh_host>
 ```
-收集每节点 JSON：reachable / hostname / ip / os / ubuntu_version / arch / gpus(型号+显存) / gpu_count / docker / sudo_nopasswd / disk_free_gb / nvidia_toolkit。
-**过滤**：reachable=false、非 Ubuntu、sudo_nopasswd=no、gpu_count=0 的节点标记为不可用并说明原因。
+收集每节点 JSON：reachable / hostname / ip / os / ubuntu_version / arch / gpus(型号+显存) / gpu_count / docker / sudo_mode(root/nopasswd/password/none) / disk_free_gb / nvidia_toolkit。
+**过滤**：reachable=false、非 Ubuntu、gpu_count=0 的节点标记为不可用并说明原因。
+
+**sudo 处理**（按 `sudo_mode`）：
+- `root` 或 `nopasswd`：可直接部署。
+- `password`（有 sudo 但需密码）：向用户索取该节点 sudo 密码，自动配置免密：
+  ```bash
+  printf '%s\n' '<sudo密码>' | bash <skill>/scripts/setup_sudo.sh <ssh_host>
+  ```
+  成功后按 nopasswd 继续；密码经 stdin 传入，不落日志。
+- `none`（完全无 sudo）：无法自动提权，标记不可用，提示需管理员/root 授予 sudo 后再部署。
 
 ### 步骤 5 · 汇总机器清单 → 用户确认（关键闸门）
 把探测结果整理成表格呈现给用户：

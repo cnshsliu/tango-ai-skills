@@ -15,26 +15,27 @@ $SSH "MASTER=$MASTER NODEIP=$NODEIP WEB=$WEB bash -s" <<'REMOTE'
 set -euo pipefail
 mkdir -p ~/gridflow && tar -xzf /tmp/gridflow.tgz -C ~/gridflow --strip-components=1
 cd ~/gridflow
-sudo -n true 2>/dev/null || { echo "需要 sudo 免密"; exit 1; }
+SUDO="sudo"; [ "$(id -u)" = 0 ] && SUDO=""
+[ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null || { echo "需要 root 或免密 sudo"; exit 1; }
 
 # GPU 运行时 (幂等)
 if ! command -v nvidia-ctk >/dev/null 2>&1; then
-  sudo apt-get update -qq && sudo apt-get install -y -qq nvidia-container-toolkit >/dev/null
-  sudo nvidia-ctk runtime configure --runtime=docker >/dev/null
-  sudo systemctl reload docker
-  sudo mkdir -p /etc/cdi && sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml >/dev/null 2>&1 || true
+  $SUDO apt-get update -qq && $SUDO apt-get install -y -qq nvidia-container-toolkit >/dev/null
+  $SUDO nvidia-ctk runtime configure --runtime=docker >/dev/null
+  $SUDO systemctl reload docker
+  $SUDO mkdir -p /etc/cdi && $SUDO nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml >/dev/null 2>&1 || true
 fi
 
 # 加载应用镜像 (包内已含)
 docker load -i ~/gridflow/gridflow-app.tar >/dev/null
 
 # snmpd + extend 脚本 (部署工件)
-command -v snmpd >/dev/null 2>&1 || sudo apt-get install -y -qq snmpd snmp >/dev/null
-sudo mkdir -p /etc/snmp/extend
-sudo cp snmp/etc/snmp/extend/nvidia snmp/etc/snmp/extend/power snmp/etc/snmp/extend/sysinfo /etc/snmp/extend/
-sudo chmod +x /etc/snmp/extend/*
-[ -f /etc/snmp/snmpd.conf.bak.gf ] || sudo cp /etc/snmp/snmpd.conf /etc/snmp/snmpd.conf.bak.gf 2>/dev/null || true
-sudo tee /etc/snmp/snmpd.conf >/dev/null <<'CONF'
+command -v snmpd >/dev/null 2>&1 || $SUDO apt-get install -y -qq snmpd snmp >/dev/null
+$SUDO mkdir -p /etc/snmp/extend
+$SUDO cp snmp/etc/snmp/extend/nvidia snmp/etc/snmp/extend/power snmp/etc/snmp/extend/sysinfo /etc/snmp/extend/
+$SUDO chmod +x /etc/snmp/extend/*
+[ -f /etc/snmp/snmpd.conf.bak.gf ] || $SUDO cp /etc/snmp/snmpd.conf /etc/snmp/snmpd.conf.bak.gf 2>/dev/null || true
+$SUDO tee /etc/snmp/snmpd.conf >/dev/null <<'CONF'
 agentAddress udp:0.0.0.0:161
 rocommunity public default -V all
 view all included .1
@@ -45,7 +46,7 @@ extend nvidia /etc/snmp/extend/nvidia
 extend power /etc/snmp/extend/power
 extend sysinfo /etc/snmp/extend/sysinfo
 CONF
-sudo systemctl restart snmpd
+$SUDO systemctl restart snmpd
 
 # Agent 容器 (host 网络 + nvidia runtime + docker.sock)
 docker rm -f gridflow-agent >/dev/null 2>&1 || true

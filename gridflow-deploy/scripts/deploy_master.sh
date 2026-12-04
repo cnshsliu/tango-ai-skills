@@ -16,17 +16,18 @@ $SSH "WEB=$WEB MY=$MY ADPW='$ADPW' MIRROR=$MIRROR bash -s" <<'REMOTE'
 set -euo pipefail
 mkdir -p ~/gridflow && tar -xzf /tmp/gridflow.tgz -C ~/gridflow --strip-components=1
 cd ~/gridflow
-sudo -n true 2>/dev/null || { echo "需要 sudo 免密"; exit 1; }
+SUDO="sudo"; [ "$(id -u)" = 0 ] && SUDO=""
+[ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null || { echo "需要 root 或免密 sudo"; exit 1; }
 # 部署时随机生成数据库密码 (不留硬编码默认值)
 ROOT_PW=$(openssl rand -hex 16 2>/dev/null || head -c16 /dev/urandom | od -An -tx1 | tr -d " \n")
 NEXUS_PW=$(openssl rand -hex 16 2>/dev/null || head -c16 /dev/urandom | od -An -tx1 | tr -d " \n")
 
 # GPU 运行时 (幂等)
 if ! command -v nvidia-ctk >/dev/null 2>&1; then
-  sudo apt-get update -qq && sudo apt-get install -y -qq nvidia-container-toolkit >/dev/null
-  sudo nvidia-ctk runtime configure --runtime=docker >/dev/null
-  sudo systemctl reload docker
-  sudo mkdir -p /etc/cdi && sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml >/dev/null 2>&1 || true
+  $SUDO apt-get update -qq && $SUDO apt-get install -y -qq nvidia-container-toolkit >/dev/null
+  $SUDO nvidia-ctk runtime configure --runtime=docker >/dev/null
+  $SUDO systemctl reload docker
+  $SUDO mkdir -p /etc/cdi && $SUDO nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml >/dev/null 2>&1 || true
 fi
 
 # 加载应用镜像 (包内已含)
