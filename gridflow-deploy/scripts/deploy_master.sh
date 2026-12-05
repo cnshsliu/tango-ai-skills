@@ -55,7 +55,7 @@ docker run -d --name gridflow-mysql --restart unless-stopped \
   -p 127.0.0.1:$MY:3306 -v gridflow-mysql-data:/var/lib/mysql \
   -e MYSQL_ROOT_PASSWORD=$ROOT_PW -e MYSQL_DATABASE=nexus \
   -e MYSQL_USER=nexus -e MYSQL_PASSWORD=$NEXUS_PW gridflow-mysql:8.0 >/dev/null
-for i in $(seq 1 60); do docker exec gridflow-mysql mysqladmin ping -uroot -p$ROOT_PW --silent 2>/dev/null && break; sleep 2; done
+for i in $(seq 1 90); do docker exec gridflow-mysql mysql -uroot -p"$ROOT_PW" -e "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done
 
 # 建表
 cd ~/gridflow/snmp/db
