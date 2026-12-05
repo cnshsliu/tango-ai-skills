@@ -9,8 +9,8 @@ SSH="ssh -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new $HOST"
 
 echo "[master] 复制安装包/镜像/deb 到 ${HOST}（节点离线安装）"
 $SSH 'mkdir -p /tmp/gf-install'
-scp -q "$PKG" "$HOST:/tmp/gf-install/gridflow.tgz"
-scp -q "$ART/mysql.tar" "$HOST:/tmp/gf-install/mysql.tar"
+lsz=$(wc -c < "$PKG"); rsz=$($SSH "stat -c %s /tmp/gf-install/gridflow.tgz 2>/dev/null || echo 0"); [ "$lsz" = "$rsz" ] || scp -q "$PKG" "$HOST:/tmp/gf-install/gridflow.tgz"
+lsz=$(wc -c < "$ART/mysql.tar"); rsz=$($SSH "stat -c %s /tmp/gf-install/mysql.tar 2>/dev/null || echo 0"); [ "$lsz" = "$rsz" ] || scp -q "$ART/mysql.tar" "$HOST:/tmp/gf-install/mysql.tar"
 # deb 打包成单个 tar 一次传输（避免逐文件 scp 高延迟）
 tar -czf "/tmp/gf-debs-$$.tar.gz" -C "$ART/debs" docker base
 scp -q "/tmp/gf-debs-$$.tar.gz" "$HOST:/tmp/gf-install/debs.tar.gz"
@@ -47,6 +47,7 @@ docker load -i /tmp/gf-install/mysql.tar >/dev/null
 
 # MySQL 容器
 docker rm -f gridflow-mysql >/dev/null 2>&1 || true
+docker volume rm gridflow-mysql-data >/dev/null 2>&1 || true
 docker volume create gridflow-mysql-data >/dev/null
 ROOT_PW=$(openssl rand -hex 16 2>/dev/null || head -c16 /dev/urandom | od -An -tx1 | tr -d " \n")
 NEXUS_PW=$(openssl rand -hex 16 2>/dev/null || head -c16 /dev/urandom | od -An -tx1 | tr -d " \n")
@@ -62,7 +63,9 @@ for f in nexus_schema.sql nexus_gpu_instance_schema.sql nexus_gpu_agent_schema.s
          nexus_alert_schema.sql nexus_asset_schema.sql nexus_collect_config_schema.sql \
          nexus_server_ext_schema.sql nexus_collect_runs_schema.sql nexus_machine_alloc_schema.sql \
          nexus_gpu_menu_seed.sql nexus_alert_seed.sql settlement_menu_seed.sql; do
-  [ -f "$f" ] && docker exec -i gridflow-mysql mysql -uroot -p$ROOT_PW < "$f" 2>/dev/null
+  if [ -f "$f" ]; then
+    docker exec -i gridflow-mysql mysql -uroot -p"$ROOT_PW" < "$f" 2>>"$HOME/gridflow/schema_err.log" || echo "ISSUE: $f" >>"$HOME/gridflow/schema_err.log"
+  fi
 done
 
 # .env
