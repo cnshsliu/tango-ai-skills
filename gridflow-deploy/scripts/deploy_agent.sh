@@ -8,10 +8,13 @@ HOST="${1:?ssh_host}"; PKG="${2:?pkg.tgz}"; ART="${3:?artifacts_dir}"; MASTER="$
 SSH="ssh -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new $HOST"
 
 echo "[agent $HOST] 复制安装包/deb 到节点（离线安装）"
-$SSH 'mkdir -p /tmp/gf-install/debs/docker /tmp/gf-install/debs/base'
+$SSH 'mkdir -p /tmp/gf-install'
 scp -q "$PKG" "$HOST:/tmp/gf-install/gridflow.tgz"
-scp -q "$ART"/debs/docker/*.deb "$HOST:/tmp/gf-install/debs/docker/"
-scp -q "$ART"/debs/base/*.deb "$HOST:/tmp/gf-install/debs/base/"
+# deb 打包成单个 tar 一次传输（避免逐文件 scp 高延迟）
+tar -czf "/tmp/gf-debs-$$.tar.gz" -C "$ART/debs" docker base
+scp -q "/tmp/gf-debs-$$.tar.gz" "$HOST:/tmp/gf-install/debs.tar.gz"
+rm -f "/tmp/gf-debs-$$.tar.gz"
+$SSH 'mkdir -p /tmp/gf-install/debs && tar -xzf /tmp/gf-install/debs.tar.gz -C /tmp/gf-install/debs && rm -f /tmp/gf-install/debs.tar.gz' 
 
 echo "[agent $HOST] 远程离线安装"
 $SSH "MASTER=$MASTER NODEIP=$NODEIP WEB=$WEB bash -s" <<'REMOTE'
