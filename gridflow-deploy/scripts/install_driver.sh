@@ -9,7 +9,7 @@ SSH="ssh -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new $HOST"
 
 # 已有可用驱动则跳过
 if $SSH 'nvidia-smi >/dev/null 2>&1'; then
-  echo "DRIVER_SKIP $HOST（驱动已就绪）"; exit 0
+  echo "DRIVER_SKIP ${HOST}（驱动已就绪）"; exit 0
 fi
 
 echo "[driver $HOST] 复制驱动 deb 并离线安装"
@@ -42,13 +42,13 @@ for i in $(seq 1 72); do          # 最多 360s
   if $SSH 'true' >/dev/null 2>&1; then back=1; break; fi
   sleep 5
 done
-if [ "$back" != 1 ]; then echo "DRIVER_FAIL $HOST（重启后未恢复 SSH，请人工检查节点）"; exit 1; fi
+if [ "$back" != 1 ]; then echo "DRIVER_FAIL ${HOST}（重启后未恢复 SSH，请人工检查节点）"; exit 1; fi
 echo "[driver $HOST] 节点已重新上线"
 sleep 8                            # 待系统服务就绪
 
 # 3) 验证驱动可用
 if $SSH 'nvidia-smi >/dev/null 2>&1'; then
-  echo "DRIVER_OK $HOST（驱动安装并验证成功）"
+  echo "DRIVER_OK ${HOST}（驱动安装并验证成功）"
 else
-  echo "DRIVER_FAIL $HOST（重启后 nvidia-smi 仍不可用，检查内核 headers 是否匹配）"; exit 1
+  echo "DRIVER_FAIL ${HOST}（重启后 nvidia-smi 仍不可用，检查内核 headers 是否匹配）"; exit 1
 fi

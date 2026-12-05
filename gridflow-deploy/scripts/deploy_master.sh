@@ -7,7 +7,7 @@ HOST="${1:?ssh_host}"; PKG="${2:?pkg.tgz}"; ART="${3:?artifacts_dir}"; WEB="${4:
 [ -f "$ART/mysql.tar" ] || { echo "缺少 $ART/mysql.tar（先跑 prepare_artifacts.sh）"; exit 1; }
 SSH="ssh -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new $HOST"
 
-echo "[master] 复制安装包/镜像/deb 到 $HOST（节点离线安装）"
+echo "[master] 复制安装包/镜像/deb 到 ${HOST}（节点离线安装）"
 $SSH 'mkdir -p /tmp/gf-install/debs/docker /tmp/gf-install/debs/base'
 scp -q "$PKG" "$HOST:/tmp/gf-install/gridflow.tgz"
 scp -q "$ART/mysql.tar" "$HOST:/tmp/gf-install/mysql.tar"
@@ -103,7 +103,7 @@ c.commit(); c.close(); print('admin ready')
 # 清理节点上复制的安装包（镜像已加载进 docker，deb 已装；保留 .env/data/凭据）
 rm -rf /tmp/gf-install
 rm -f ~/gridflow/gridflow-app.tar
-echo "MASTER_DONE web_port=$WEB mysql_port=$MY（已清理节点复制包）"
+echo "MASTER_DONE web_port=$WEB mysql_port=${MY}（已清理节点复制包）"
 REMOTE
 # 完成自检：完备性检查通过才算成功
 DIR="$(cd "$(dirname "$0")" && pwd)"

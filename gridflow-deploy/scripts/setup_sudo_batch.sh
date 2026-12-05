@@ -15,11 +15,11 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$h" in \#*) continue;; esac
   out=$(printf '%s\n' "$PW" | bash "$DIR/setup_sudo.sh" "$h" 2>&1)
   if echo "$out" | grep -q "无需配置"; then
-    echo "SKIP $h（已免密/root）"; skip=$((skip+1))
+    echo "SKIP ${h}（已免密/root）"; skip=$((skip+1))
   elif echo "$out" | grep -q "配置成功"; then
     echo "OK   $h"; ok=$((ok+1))
   else
-    echo "FAIL $h（无 sudo 权限或密码错误，需管理员授予）"; fail=$((fail+1))
+    echo "FAIL ${h}（无 sudo 权限或密码错误，需管理员授予）"; fail=$((fail+1))
   fi
 done < "$FILE"
 echo "汇总: 新配置 $ok, 已免密 $skip, 失败 $fail"
